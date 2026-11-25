@@ -36,9 +36,10 @@ export interface PamReplayToast {
   timer: ReturnType<typeof setTimeout> | null;
 }
 
+// PAM MP4 V14 - Long Recording Support.
 const MAX_TOASTS = 3;
 const POLL_MS = 5000;
-const MAX_JOB_MS = 150 * 60 * 1000;
+const MAX_JOB_MS = 9 * 60 * 60 * 1000;
 const DISMISS_MS = 5000;
 const inFlight: { target: PamReplayTarget; jobId?: string; cancelled: boolean; toast: PamReplayToast }[] = [];
 const recentClicks = new Map<string, number>();
