@@ -21,6 +21,7 @@ const stageLabel = (stage: string) => {
     rendering: ["Đang dựng video", "Rendering video"],
     encoding: ["Đang mã hóa", "Encoding video"],
     finalizing: ["Đang hoàn tất", "Finalizing video"],
+    ready: ["Hoàn tất", "Complete"],
     cancelling: ["Đang hủy", "Cancelling"],
     rate_limited: ["Chờ giới hạn API", "Waiting for rate limit"]
   };
@@ -37,7 +38,10 @@ const stageLabel = (stage: string) => {
           v-for="notice in pamMp4Toasts"
           :key="notice.id"
           class="pam-player-toast"
-          :class="`pam-player-toast--${notice.status}`"
+          :class="[
+            `pam-player-toast--${notice.status}`,
+            { 'pam-player-toast--ready': notice.status === 'processing' && notice.stage === 'ready' }
+          ]"
           @mouseenter="pamToastHover(notice, true)"
           @mouseleave="pamToastHover(notice, false)"
         >
@@ -58,7 +62,7 @@ const stageLabel = (stage: string) => {
           <p class="pam-player-toast-record" :title="notice.record">{{ notice.record }}</p>
           <template v-if="notice.status === 'processing'">
             <div class="pam-player-toast-progress-label">
-              <span>{{ stageLabel(notice.stage) }}<span v-if="!notice.cancelling"> · {{ tr('ước tính', 'estimated') }}</span></span>
+              <span>{{ stageLabel(notice.stage) }}<span v-if="!notice.cancelling && notice.stage !== 'ready'"> · {{ tr('ước tính', 'estimated') }}</span></span>
               <b>{{ Math.floor(notice.visualPercent) }}%</b>
             </div>
             <div class="pam-player-toast-track" role="progressbar"
@@ -66,7 +70,7 @@ const stageLabel = (stage: string) => {
               :aria-label="tr('Tiến độ ước tính', 'Estimated progress')">
               <div class="pam-player-toast-fill" :style="{ width: `${Math.floor(notice.visualPercent)}%` }" />
             </div>
-            <button class="pam-player-toast-cancel" type="button" :disabled="notice.cancelling"
+            <button v-if="notice.stage !== 'ready'" class="pam-player-toast-cancel" type="button" :disabled="notice.cancelling"
               @click="notice.cancel?.()">{{ notice.cancelling ? tr('Đang hủy…', 'Cancelling…') : tr('Hủy chuyển đổi', 'Cancel conversion') }}</button>
           </template>
           <button v-else-if="notice.status === 'error' && notice.retry" type="button"
@@ -145,4 +149,16 @@ const stageLabel = (stage: string) => {
   background: rgba(245, 158, 11, .065);
 }
 .pam-player-toast--cancelled .pam-player-toast-title-block small { color: #78716c; }
+</style>
+
+
+<style>
+/* PAM MP4 V15 Final: confirmed completion before download. */
+.pam-player-toast--ready .pam-player-toast-fill {
+  background: #16a34a;
+}
+.pam-player-toast--ready .pam-player-toast-fill::after {
+  animation: none;
+  display: none;
+}
 </style>

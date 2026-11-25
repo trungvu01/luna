@@ -132,7 +132,7 @@ export function rdpEstimatedTarget(stage: string, current: number, total: number
 }
 function startAnimation(notice: PamReplayToast) {
   return setInterval(() => {
-    if (notice.status !== "processing" || notice.cancelling) return;
+    if (notice.status !== "processing" || notice.cancelling || notice.stage === "ready") return;
     const target = rdpEstimatedTarget(notice.stage, notice.current, notice.total, (Date.now() - notice.stepSince) / 1000);
     if (target === null) return;
     notice.visualPercent = Math.min(98, notice.visualPercent + Math.min(1.4, Math.max(0, target - notice.visualPercent) * .12));
@@ -258,6 +258,7 @@ function applyRemoteState(remote: { toast: PamReplayToast; animation: ReturnType
   const notice = remote.toast;
   if (notice.status !== 'processing' && packet.status === 'processing') return;
   if (packet.record) notice.record = packet.record.slice(0, 255);
+  if (notice.stage === 'ready' && packet.status === 'processing') return;
   notice.isRdp = packet.protocol === 'rdp';
   if (packet.status === 'processing') {
     notice.cancelling = Boolean(packet.cancelling);
@@ -267,19 +268,37 @@ function applyRemoteState(remote: { toast: PamReplayToast; animation: ReturnType
     });
     notice.visualPercent = Math.min(98, Math.max(notice.visualPercent, Number(packet.percent) || 0));
   } else {
-    notice.status = packet.status === 'ready' ? 'success' : packet.status === 'cancelled' ? 'cancelled' : 'error';
-    notice.cancelling = false;
-    notice.stage = packet.status || '';
-    notice.message = packet.status === 'ready'
-      ? text('MP4 đã sẵn sàng tại tab bắt đầu tải.', 'MP4 is ready in the initiating tab.')
-      : packet.status === 'cancelled'
-        ? text('Đã dừng xử lý. Recording gốc được giữ nguyên.', 'Conversion stopped. Original recording was not changed.')
-        : text('Chuyển đổi MP4 thất bại.', 'MP4 conversion failed.');
-    if (packet.status === 'ready') notice.visualPercent = 100;
     clearInterval(remote.animation);
-    scheduleHide(notice);
-    const key = `${packet.orgId || ''}:${packet.sessionId}:${packet.jobId}`;
-    setTimeout(() => remoteSyncJobs.delete(key), 120000);
+
+    const finish = () => {
+      notice.status = packet.status === 'ready' ? 'success' : packet.status === 'cancelled' ? 'cancelled' : 'error';
+      notice.cancelling = false;
+      notice.stage = packet.status || '';
+      notice.message = packet.status === 'ready'
+        ? text('MP4 đã sẵn sàng tại tab bắt đầu tải.', 'MP4 is ready in the initiating tab.')
+        : packet.status === 'cancelled'
+          ? text('Đã dừng xử lý. Recording gốc được giữ nguyên.', 'Conversion stopped. Original recording was not changed.')
+          : text('Chuyển đổi MP4 thất bại.', 'MP4 conversion failed.');
+      scheduleHide(notice);
+      const key = `${packet.orgId || ''}:${packet.sessionId}:${packet.jobId}`;
+      setTimeout(() => remoteSyncJobs.delete(key), 120000);
+    };
+
+    if (packet.status === 'ready') {
+      if (notice.status !== 'processing' || notice.stage === 'ready') return;
+
+      notice.stage = 'ready';
+      notice.cancelling = false;
+      notice.percent = 100;
+      notice.visualPercent = 100;
+      notice.message = text('MP4 đã sẵn sàng.', 'MP4 is ready.');
+
+      setTimeout(() => {
+        if (notice.status === 'processing' && notice.stage === 'ready') finish();
+      }, 1200);
+    } else {
+      finish();
+    }
   }
 }
 async function receiveSyncPacket(packet: PamSyncEvent): Promise<void> {
@@ -371,7 +390,7 @@ export async function startPamReplayMp4(target: PamReplayTarget, isRdp = false):
   const animation = startAnimation(toast);
   const base = apiBase(target);
   toast.cancel = async () => {
-    if (toast.cancelling || toast.status !== "processing") return;
+    if (toast.cancelling || toast.stage === "ready" || toast.status !== "processing") return;
     operation.cancelled = true;
     toast.cancelling = true;
     toast.stage = "cancelling";
@@ -422,12 +441,19 @@ export async function startPamReplayMp4(target: PamReplayTarget, isRdp = false):
         publishOwnedState(target, operation.jobId, toast);
       }
       if (result.status === "ready") {
-        preparedDownload(target, operation.jobId);
-        toast.status = "success";
-        publishOwnedState(target, operation.jobId, toast, 'ready');
+        // PAM MP4 V15 Final - show 100% before downloading.
+        toast.stage = "ready";
+        toast.cancelling = false;
         toast.percent = 100;
         toast.visualPercent = 100;
-        toast.stage = "ready";
+        toast.message = text("MP4 đã sẵn sàng.", "MP4 is ready.");
+        clearInterval(animation);
+        publishOwnedState(target, operation.jobId, toast, 'ready');
+
+        await wait(1200);
+
+        toast.status = "success";
+        preparedDownload(target, operation.jobId);
         toast.message = created.status === "ready"
           ? text("MP4 có sẵn trong cache. Đang yêu cầu tải.", "Cached MP4 is ready; starting download.")
           : text("MP4 đã sẵn sàng. Đang yêu cầu tải.", "MP4 is ready; starting download.");
