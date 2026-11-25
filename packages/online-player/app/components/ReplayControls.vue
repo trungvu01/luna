@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from "@nuxt/ui";
+// PAM_REPLAY_MP4_V11: player download uses the SAME Core export job/cache as Audits.
+import PamReplayMp4Toasts from "./PamReplayMp4Toasts.vue";
+import { parsePamReplayDownloadUrl, startPamReplayMp4 } from "#online-player/utils/pamReplayMp4";
 import type { ReplayCommand, ReplayIndexEvent, ReplayPartItem } from "#online-player/types";
 import { REPLAY_SPEEDS } from "#online-player/types";
 import { eventExcerpt, eventPositionMs, visibleIndexMarkers } from "#online-player/utils/replayIndex";
@@ -95,6 +98,21 @@ const speedItems = computed<DropdownMenuItem[][]>(() => [
 ]);
 
 const sliderReady = computed(() => Boolean(props.durationReady) && props.durationMs > 0 && !props.seeking);
+// Only online replay TAR links are converted; offline/imported archives keep
+// their original download behavior. No page reload or navigation is required.
+const mp4DownloadTarget = computed(() => parsePamReplayDownloadUrl(props.downloadUrl));
+const isRdpReplay = computed(() => {
+  const names = props.parts?.map((part) => part.name || "") || [];
+  if (names.some((name) => /\.part\.gz$/i.test(name))) return true;
+  if (names.some((name) => /\.cast(\.gz)?$/i.test(name))) return false;
+  return Boolean(props.isParts);
+});
+function onPamReplayDownloadClick(event: MouseEvent) {
+  const target = mp4DownloadTarget.value;
+  if (!target) return;
+  event.preventDefault();
+  void startPamReplayMp4(target, isRdpReplay.value);
+}
 </script>
 
 <template>
@@ -259,8 +277,8 @@ const sliderReady = computed(() => Boolean(props.durationReady) && props.duratio
         </UDropdownMenu>
         <UButton
           v-if="downloadUrl"
-          :href="downloadUrl"
-          external
+          :href="mp4DownloadTarget ? undefined : downloadUrl"
+          :external="!mp4DownloadTarget"
           color="neutral"
           variant="ghost"
           size="xs"
@@ -270,6 +288,7 @@ const sliderReady = computed(() => Boolean(props.durationReady) && props.duratio
           :ui="{ leadingIcon: 'm-0 size-4' }"
           :aria-label="t('Replay.Download')"
           data-replay-download
+          @click="onPamReplayDownloadClick"
         />
         <UButton
           v-if="showCommandRail"
@@ -287,4 +306,5 @@ const sliderReady = computed(() => Boolean(props.durationReady) && props.duratio
       </div>
     </div>
   </div>
+  <PamReplayMp4Toasts :active-target="mp4DownloadTarget" />
 </template>
