@@ -421,6 +421,9 @@ export function useGuacamoleClient(
   }
 
   const debouncedSendClipboardToRemote = useDebounceFn(async () => {
+    // PAM: passive focus sync must not warn when Paste is not allowed.
+    // Explicit paste continues through the original validation/warning path.
+    if (isClipboardDirectionDeniedByPolicy("paste") || !canUseClipboardDirection("paste")) return;
     try {
       const text = await readClipboardText();
       if (text?.trim()) sendTextToRemote(text);
